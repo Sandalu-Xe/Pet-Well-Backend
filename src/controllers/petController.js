@@ -37,8 +37,13 @@ const getPetById = asyncHandler(async (req, res) => {
 
 // POST /api/pets — Create new pet
 const createPet = asyncHandler(async (req, res) => {
-  // Purely expecting new schema fields, removed fallback variables
-  const { name, type, breed, age, owner_id, medical_notes, image_url } = req.body;
+  const name = req.body.name;
+  const type = req.body.type;
+  const breed = req.body.breed;
+  const age = req.body.age;
+  const owner_id = req.body.ownerId || req.body.owner_id || req.user?.id;
+  const medical_notes = req.body.medicalNotes || req.body.medical_notes;
+  const image_url = req.body.image || req.body.image_url;
 
   const { data, error } = await supabaseAdmin
     .from('pets')
@@ -52,7 +57,13 @@ const createPet = asyncHandler(async (req, res) => {
 
 // PUT /api/pets/:id — Update pet
 const updatePet = asyncHandler(async (req, res) => {
-  const { name, type, breed, age, medical_notes, image_url } = req.body;
+  const name = req.body.name;
+  const type = req.body.type;
+  const breed = req.body.breed;
+  const age = req.body.age;
+  const owner_id = req.body.ownerId || req.body.owner_id;
+  const medical_notes = req.body.medicalNotes || req.body.medical_notes;
+  const image_url = req.body.image || req.body.image_url;
 
   // Filter undefined out
   const updatePayload = {};
@@ -60,6 +71,7 @@ const updatePet = asyncHandler(async (req, res) => {
   if (type !== undefined) updatePayload.type = type;
   if (breed !== undefined) updatePayload.breed = breed;
   if (age !== undefined) updatePayload.age = age;
+  if (owner_id !== undefined) updatePayload.owner_id = owner_id;
   if (medical_notes !== undefined) updatePayload.medical_notes = medical_notes;
   if (image_url !== undefined) updatePayload.image_url = image_url;
 
