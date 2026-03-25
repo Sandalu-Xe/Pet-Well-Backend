@@ -1,81 +1,69 @@
 const { supabaseAdmin } = require('../config/supabase');
+const asyncHandler = require('../utils/asyncHandler');
 
-const getAllFeedbacks = async (req, res) => {
-  try {
-    const { data, error } = await supabaseAdmin
-      .from('feedbacks')
-      .select('*')
-      .order('created_at', { ascending: false });
+const getAllFeedbacks = asyncHandler(async (req, res) => {
+  const { data, error } = await supabaseAdmin
+    .from('feedback')
+    .select('*, users(full_name, email)')
+    .order('created_at', { ascending: false });
 
-    if (error) return res.status(400).json({ error: error.message });
-    res.json(data);
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to fetch feedbacks' });
+  if (error) throw error;
+  res.json(data);
+});
+
+const getFeedbackById = asyncHandler(async (req, res) => {
+  const { data, error } = await supabaseAdmin
+    .from('feedback')
+    .select('*, users(full_name, email)')
+    .eq('id', req.params.id)
+    .single();
+
+  if (error) return res.status(404).json({ error: 'Feedback not found' });
+  res.json(data);
+});
+
+const createFeedback = asyncHandler(async (req, res) => {
+  const user_id = req.body.user_id || req.user?.id;
+  const rating = req.body.rating;
+  const comment = req.body.comment;
+  const feedback_date = req.body.feedback_date || new Date().toISOString().split('T')[0];
+
+  if (!user_id || !rating || !comment) {
+    return res.status(400).json({ error: 'Missing required fields: user_id, rating, or comment' });
   }
-};
 
-const getFeedbackById = async (req, res) => {
-  try {
-    const { data, error } = await supabaseAdmin
-      .from('feedbacks')
-      .select('*')
-      .eq('id', req.params.id)
-      .single();
+  const { data, error } = await supabaseAdmin
+    .from('feedback')
+    .insert({ user_id, rating, comment, feedback_date })
+    .select()
+    .single();
 
-    if (error) return res.status(404).json({ error: 'Feedback not found' });
-    res.json(data);
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to fetch feedback' });
-  }
-};
+  if (error) throw error;
+  res.status(201).json(data);
+});
 
-const createFeedback = async (req, res) => {
-  try {
-    const { customer_name, email, subject, message, rating, agency_id } = req.body;
+const updateFeedback = asyncHandler(async (req, res) => {
+  const { status } = req.body; 
 
-    const { data, error } = await supabaseAdmin
-      .from('feedbacks')
-      .insert({ customer_name, email, subject, message, rating, agency_id })
-      .select()
-      .single();
+  const { data, error } = await supabaseAdmin
+    .from('feedback')
+    .update({ status })
+    .eq('id', req.params.id)
+    .select()
+    .single();
 
-    if (error) return res.status(400).json({ error: error.message });
-    res.status(201).json(data);
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to create feedback' });
-  }
-};
+  if (error) throw error;
+  res.json(data);
+});
 
-const updateFeedback = async (req, res) => {
-  try {
-    const { status } = req.body; // usually admins only update status (e.g., 'read', 'resolved')
+const deleteFeedback = asyncHandler(async (req, res) => {
+  const { error } = await supabaseAdmin
+    .from('feedback')
+    .delete()
+    .eq('id', req.params.id);
 
-    const { data, error } = await supabaseAdmin
-      .from('feedbacks')
-      .update({ status })
-      .eq('id', req.params.id)
-      .select()
-      .single();
-
-    if (error) return res.status(400).json({ error: error.message });
-    res.json(data);
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to update feedback' });
-  }
-};
-
-const deleteFeedback = async (req, res) => {
-  try {
-    const { error } = await supabaseAdmin
-      .from('feedbacks')
-      .delete()
-      .eq('id', req.params.id);
-
-    if (error) return res.status(400).json({ error: error.message });
-    res.json({ message: 'Feedback deleted successfully' });
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to delete feedback' });
-  }
-};
+  if (error) throw error;
+  res.json({ message: 'Feedback deleted successfully' });
+});
 
 module.exports = { getAllFeedbacks, getFeedbackById, createFeedback, updateFeedback, deleteFeedback };

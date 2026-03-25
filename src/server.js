@@ -33,8 +33,9 @@ app.get('/api/health', (req, res) => {
 
 // ── Error Handler ──
 app.use((err, req, res, next) => {
-  console.error(err.stack);
-  res.status(500).json({ error: 'Something went wrong!' });
+  console.error('[Error]:', err.message || err);
+  const status = err.status || 500;
+  res.status(status).json({ error: err.message || 'Internal Server Error' });
 });
 
 const { supabaseAdmin } = require('./config/supabase');
@@ -43,7 +44,7 @@ const { supabaseAdmin } = require('./config/supabase');
 const PORT = process.env.PORT || 5000;
 
 // Test the connection before listening
-supabaseAdmin.from('agencies').select('id').limit(1).then(({ error }) => {
+supabaseAdmin.from('users').select('id').limit(1).then(({ error }) => {
   if (error) {
     console.error('❌ Failed to connect to Supabase:', error.message);
   } else {

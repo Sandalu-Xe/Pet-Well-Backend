@@ -1,104 +1,113 @@
 const { supabaseAdmin } = require('../config/supabase');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const asyncHandler = require('../utils/asyncHandler');
+
+const JWT_SECRET = process.env.JWT_SECRET || 'supersecret_petwell';
 
 // POST /api/auth/register
-const registerAdmin = async (req, res) => {
-  try {
-    const { email, password, fullName, agencyName } = req.body;
+const registerAdmin = asyncHandler(async (req, res) => {
+  const { email, password, fullName, agencyName } = req.body;
 
-    // 1. Create user in Supabase Auth
-    const { data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
-      email,
-      password,
-      email_confirm: true, // auto-confirm email
-      user_metadata: { full_name: fullName, role: 'admin' }
-    });
+  // Check if user exists
+  const { data: existing } = await supabaseAdmin
+    .from('users')
+    .select('id')
+    .eq('email', email)
+    .single();
 
-    if (authError) {
-      return res.status(400).json({ error: authError.message });
-    }
-
-    // 2. Create agency record
-    const { data: agency, error: agencyError } = await supabaseAdmin
-      .from('agencies')
-      .insert({
-        name: agencyName,
-        admin_full_name: fullName,
-        admin_email: email,
-        admin_user_id: authData.user.id
-      })
-      .select()
-      .single();
-
-    if (agencyError) {
-      return res.status(400).json({ error: agencyError.message });
-    }
-
-    res.status(201).json({
-      message: 'Admin registered successfully',
-      user: authData.user,
-      agency
-    });
-  } catch (error) {
-    console.error('Register error:', error);
-    res.status(500).json({ error: 'Registration failed' });
+  if (existing) {
+    return res.status(400).json({ error: 'User already exists' });
   }
-};
+
+  const salt = await bcrypt.genSalt(10);
+  const password_hash = await bcrypt.hash(password, salt);
+
+  // Insert user
+  const { data: user, error } = await supabaseAdmin
+    .from('users')
+    .insert({
+      email,
+      password_hash,
+      full_name: fullName,
+      role: 'admin',
+      agency_name: agencyName,
+      account_status: 'active'
+    })
+    .select('id, email, full_name, role, agency_name, account_status')
+    .single();
+
+  if (error) throw error;
+
+  const token = jwt.sign({ id: user.id, role: user.role }, JWT_SECRET, { expiresIn: '1d' });
+
+  res.status(201).json({
+    message: 'Admin registered successfully',
+    user,
+    token
+  });
+});
 
 // POST /api/auth/login
-const loginAdmin = async (req, res) => {
-  try {
-    const { email, password } = req.body;
+const loginAdmin = asyncHandler(async (req, res) => {
+  const { email, password } = req.body;
 
-    const { data, error } = await supabaseAdmin.auth.signInWithPassword({
-      email,
-      password
-    });
+  const { data: user, error } = await supabaseAdmin
+    .from('users')
+    .select('*')
+    .eq('email', email)
+    .single();
 
-    if (error) {
-      return res.status(401).json({ error: error.message });
-    }
-
-    // Fetch agency info
-    const { data: agency } = await supabaseAdmin
-      .from('agencies')
-      .select('*')
-      .eq('admin_user_id', data.user.id)
-      .single();
-
-    res.json({
-      message: 'Login successful',
-      session: data.session,
-      user: data.user,
-      agency
-    });
-  } catch (error) {
-    console.error('Login error:', error);
-    res.status(500).json({ error: 'Login failed' });
+  if (error || !user) {
+    return res.status(401).json({ error: 'Invalid credentials' });
   }
-};
+
+  const isMatch = await bcrypt.compare(password, user.password_hash);
+  if (!isMatch) {
+    return res.status(401).json({ error: 'Invalid credentials' });
+  }
+
+  const token = jwt.sign({ id: user.id, role: user.role }, JWT_SECRET, { expiresIn: '1d' });
+
+  await supabaseAdmin.from('auth_refresh_tokens').insert({
+    user_id: user.id,
+    token_hash: token,
+    expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+  });
+
+  res.json({
+    message: 'Login successful',
+    token,
+    user: {
+      id: user.id,
+      email: user.email,
+      full_name: user.full_name,
+      role: user.role,
+      agency_name: user.agency_name
+    }
+  });
+});
 
 // POST /api/auth/logout
-const logoutAdmin = async (req, res) => {
-  try {
-    res.json({ message: 'Logged out successfully' });
-  } catch (error) {
-    res.status(500).json({ error: 'Logout failed' });
+const logoutAdmin = asyncHandler(async (req, res) => {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.split(' ')[1];
+    await supabaseAdmin.from('auth_refresh_tokens').delete().eq('token_hash', token);
   }
-};
+  res.json({ message: 'Logged out successfully' });
+});
 
 // GET /api/auth/me
-const getAdminProfile = async (req, res) => {
-  try {
-    const { data: agency } = await supabaseAdmin
-      .from('agencies')
-      .select('*')
-      .eq('admin_user_id', req.user.id)
-      .single();
+const getAdminProfile = asyncHandler(async (req, res) => {
+  const { data: user, error } = await supabaseAdmin
+    .from('users')
+    .select('id, email, full_name, role, agency_name, account_status, location, contact, avatar_url, primary_pet, created_at')
+    .eq('id', req.user.id)
+    .single();
 
-    res.json({ user: req.user, agency });
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to fetch profile' });
-  }
-};
+  if (error) return res.status(404).json({ error: 'User not found' });
+  res.json({ user });
+});
 
 module.exports = { registerAdmin, loginAdmin, logoutAdmin, getAdminProfile };

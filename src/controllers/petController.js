@@ -1,132 +1,110 @@
 const { supabaseAdmin } = require('../config/supabase');
+const asyncHandler = require('../utils/asyncHandler');
 
 // GET /api/pets — List all pets
-const getAllPets = async (req, res) => {
-  try {
-    const { search, species } = req.query;
+const getAllPets = asyncHandler(async (req, res) => {
+  const { search, type } = req.query; // Removed fallback logic for species_breed
 
-    let query = supabaseAdmin.from('pet_profiles').select('*');
+  let query = supabaseAdmin.from('pets').select('*, users(full_name)');
 
-    // Search filter
-    if (search) {
-      query = query.or(
-        `pet_name.ilike.%${search}%,owner_name.ilike.%${search}%,species_breed.ilike.%${search}%`
-      );
-    }
-
-    // Species filter
-    if (species) {
-      query = query.ilike('species_breed', `%${species}%`);
-    }
-
-    query = query.order('created_at', { ascending: false });
-
-    const { data, error } = await query;
-
-    if (error) return res.status(400).json({ error: error.message });
-    res.json(data);
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to fetch pets' });
+  if (search) {
+    query = query.or(`name.ilike.%${search}%,type.ilike.%${search}%,breed.ilike.%${search}%`);
   }
-};
+
+  if (type) {
+    query = query.ilike('type', `%${type}%`);
+  }
+
+  query = query.order('created_at', { ascending: false });
+
+  const { data, error } = await query;
+  if (error) throw error;
+
+  res.json(data);
+});
 
 // GET /api/pets/:id — Get single pet
-const getPetById = async (req, res) => {
-  try {
-    const { data, error } = await supabaseAdmin
-      .from('pet_profiles')
-      .select('*')
-      .eq('id', req.params.id)
-      .single();
+const getPetById = asyncHandler(async (req, res) => {
+  const { data, error } = await supabaseAdmin
+    .from('pets')
+    .select('*, users(full_name)')
+    .eq('id', req.params.id)
+    .single();
 
-    if (error) return res.status(404).json({ error: 'Pet not found' });
-    res.json(data);
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to fetch pet' });
-  }
-};
+  if (error) return res.status(404).json({ error: 'Pet not found' });
+  res.json(data);
+});
 
 // POST /api/pets — Create new pet
-const createPet = async (req, res) => {
-  try {
-    const { pet_name, species_breed, owner_name, age, medical_notes, photo_url, agency_id } = req.body;
+const createPet = asyncHandler(async (req, res) => {
+  // Purely expecting new schema fields, removed fallback variables
+  const { name, type, breed, age, owner_id, medical_notes, image_url } = req.body;
 
-    const { data, error } = await supabaseAdmin
-      .from('pet_profiles')
-      .insert({ pet_name, species_breed, owner_name, age, medical_notes, photo_url, agency_id })
-      .select()
-      .single();
+  const { data, error } = await supabaseAdmin
+    .from('pets')
+    .insert({ name, type, breed, age, owner_id, medical_notes, image_url })
+    .select()
+    .single();
 
-    if (error) return res.status(400).json({ error: error.message });
-    res.status(201).json(data);
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to create pet' });
-  }
-};
+  if (error) throw error;
+  res.status(201).json(data);
+});
 
 // PUT /api/pets/:id — Update pet
-const updatePet = async (req, res) => {
-  try {
-    const { pet_name, species_breed, owner_name, age, medical_notes, photo_url } = req.body;
+const updatePet = asyncHandler(async (req, res) => {
+  const { name, type, breed, age, medical_notes, image_url } = req.body;
 
-    const { data, error } = await supabaseAdmin
-      .from('pet_profiles')
-      .update({
-        pet_name, species_breed, owner_name, age, medical_notes, photo_url,
-        updated_at: new Date().toISOString()
-      })
-      .eq('id', req.params.id)
-      .select()
-      .single();
+  // Filter undefined out
+  const updatePayload = {};
+  if (name !== undefined) updatePayload.name = name;
+  if (type !== undefined) updatePayload.type = type;
+  if (breed !== undefined) updatePayload.breed = breed;
+  if (age !== undefined) updatePayload.age = age;
+  if (medical_notes !== undefined) updatePayload.medical_notes = medical_notes;
+  if (image_url !== undefined) updatePayload.image_url = image_url;
 
-    if (error) return res.status(400).json({ error: error.message });
-    res.json(data);
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to update pet' });
-  }
-};
+  const { data, error } = await supabaseAdmin
+    .from('pets')
+    .update(updatePayload)
+    .eq('id', req.params.id)
+    .select()
+    .single();
+
+  if (error) throw error;
+  res.json(data);
+});
 
 // DELETE /api/pets/:id — Delete pet
-const deletePet = async (req, res) => {
-  try {
-    const { error } = await supabaseAdmin
-      .from('pet_profiles')
-      .delete()
-      .eq('id', req.params.id);
+const deletePet = asyncHandler(async (req, res) => {
+  const { error } = await supabaseAdmin
+    .from('pets')
+    .delete()
+    .eq('id', req.params.id);
 
-    if (error) return res.status(400).json({ error: error.message });
-    res.json({ message: 'Pet deleted successfully' });
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to delete pet' });
-  }
-};
+  if (error) throw error;
+  res.json({ message: 'Pet deleted successfully' });
+});
 
 // POST /api/pets/upload - Upload pet photo
-const uploadPetPhoto = async (req, res) => {
-  try {
-    // Requires multer middleware on the route
-    const file = req.file;
-    if (!file) return res.status(400).json({ error: 'No file provided' });
-    
-    const fileName = `${Date.now()}-${file.originalname}`;
+const uploadPetPhoto = asyncHandler(async (req, res) => {
+  const file = req.file;
+  if (!file) return res.status(400).json({ error: 'No file provided' });
+  
+  const fileName = `${Date.now()}-${file.originalname}`;
 
-    const { data, error } = await supabaseAdmin.storage
-      .from('pet-photos')
-      .upload(fileName, file.buffer, {
-        contentType: file.mimetype
-      });
+  const { error } = await supabaseAdmin.storage
+    .from('pet-photos')
+    .upload(fileName, file.buffer, {
+      contentType: file.mimetype
+    });
 
-    if (error) return res.status(400).json({ error: error.message });
+  if (error) throw error;
 
-    // Get public URL
-    const { data: urlData } = supabaseAdmin.storage
-      .from('pet-photos')
-      .getPublicUrl(fileName);
+  const { data: urlData } = supabaseAdmin.storage
+    .from('pet-photos')
+    .getPublicUrl(fileName);
 
-    res.json({ url: urlData.publicUrl });
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to upload photo' });
-  }
-};
+  res.json({ url: urlData.publicUrl });
+});
 
 module.exports = { getAllPets, getPetById, createPet, updatePet, deletePet, uploadPetPhoto };

@@ -1,4 +1,6 @@
-const { supabaseAdmin } = require('../config/supabase');
+const jwt = require('jsonwebtoken');
+
+const JWT_SECRET = process.env.JWT_SECRET || 'supersecret_petwell';
 
 const verifyToken = async (req, res, next) => {
   try {
@@ -10,19 +12,14 @@ const verifyToken = async (req, res, next) => {
 
     const token = authHeader.split(' ')[1];
 
-    // Verify the JWT with Supabase
-    const { data: { user }, error } = await supabaseAdmin.auth.getUser(token);
-
-    if (error || !user) {
-      return res.status(401).json({ error: 'Invalid or expired token' });
-    }
-
-    // Attach user to request object
-    req.user = user;
+    // Verify the JWT with jsonwebtoken
+    const decoded = jwt.verify(token, JWT_SECRET);
+    req.user = decoded; // { id, role, ... }
+    
     next();
   } catch (error) {
-    console.error('Auth middleware error:', error);
-    res.status(401).json({ error: 'Authentication failed' });
+    console.error('Auth middleware error:', error.message);
+    res.status(401).json({ error: 'Invalid or expired token' });
   }
 };
 
